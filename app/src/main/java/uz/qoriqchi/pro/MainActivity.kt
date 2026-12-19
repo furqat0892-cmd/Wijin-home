@@ -19,7 +19,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
-import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -48,14 +47,14 @@ class MainActivity : Activity() {
 
     /** Rang palitrasi: telefon sozlamasiga qarab qorong'i yoki yorug'. */
     private class Pal(val dark: Boolean) {
-        val bg = if (dark) 0xFF0A1020.toInt() else 0xFFF3F5FA.toInt()
+        val bg = if (dark) 0xFF0B1220.toInt() else 0xFFF4F7FB.toInt()
         val card = if (dark) 0xFF141C2F.toInt() else 0xFFFFFFFF.toInt()
         val ink = if (dark) 0xFFF1F5F9.toInt() else 0xFF0F172A.toInt()
         val sub = if (dark) 0xFF8FA0BC.toInt() else 0xFF5B6B85.toInt()
         val field = if (dark) 0xFF0F1626.toInt() else 0xFFF1F4FA.toInt()
         val line = if (dark) 0xFF223049.toInt() else 0xFFE3E8F2.toInt()
         val accent = 0xFF3B82F6.toInt()
-        val accent2 = 0xFF8B5CF6.toInt()
+        val accent2 = 0xFF0891B2.toInt()
         val good = 0xFF16A34A.toInt()
         val warn = 0xFFF59E0B.toInt()
         val bad = 0xFFDC2626.toInt()
@@ -171,23 +170,18 @@ class MainActivity : Activity() {
     private lateinit var shieldStatus: TextView
     private lateinit var shieldBtn: TextView
     private lateinit var baseInfo: TextView
-    private lateinit var famToken: EditText
-    private lateinit var famChat: EditText
-    private lateinit var famName: EditText
     private var lastText = ""
     private lateinit var callStatus: TextView
     private lateinit var callBtn: TextView
     private lateinit var callInput: EditText
-    private lateinit var netStatus: TextView
-    private lateinit var netBtn: TextView
+    private lateinit var callModeInfo: TextView
+    private lateinit var heroBox: LinearLayout
     private lateinit var pwInfo: TextView
     private var scrollRoot: ScrollView? = null
     private lateinit var msgInput: EditText
     private lateinit var msgCard: View
     private var audit: Map<String, List<Pair<String, String>>>? = null
     private var updating = false
-    private lateinit var alInfo: TextView
-    private lateinit var alSwitch: Switch
     private var started = false
     private var pendingIntent: Intent? = null
 
@@ -287,7 +281,6 @@ class MainActivity : Activity() {
         refreshGuardUi()
         refreshEvents()
         checkClipboard()
-        if (AppLock.enabled(this)) AppLock.setEnabled(this, false)
         if (!prefs.getBoolean("onb", false)) showOnboarding()
     }
 
@@ -299,7 +292,7 @@ class MainActivity : Activity() {
             refreshEvents()
             refreshShieldUi()
             refreshCallUi()
-            refreshNetUi()
+            refreshHero()
             Blocklist.maybeRefresh(applicationContext)
             PermWatch.checkIfDue(applicationContext)
             refreshUnknown()
@@ -393,8 +386,8 @@ class MainActivity : Activity() {
     private fun card(top: Int = 12): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18), dp(16), dp(18), dp(16))
-        background = shape(pal.card, 22, pal.line)
-        elevation = dp(if (pal.dark) 0 else 3).toFloat()
+        background = shape(pal.card, 20, pal.line)
+        elevation = dp(if (pal.dark) 0 else 2).toFloat()
         layoutParams = lp(top)
     }
 
@@ -821,7 +814,168 @@ class MainActivity : Activity() {
         }
         callStatus.setTextColor(if (on) pal.good else pal.warn)
         callBtn.visibility = if (on) View.GONE else View.VISIBLE
+        val md = CallRisk.mode(this)
+        callModeInfo.text = L(
+            "Xavfli (78) raqam uchun hozir: " + (if (md == "reject") "rad etish" else if (md == "silence") "ovozsiz qilish" else "faqat ogohlantirish"),
+            "Для опасного номера (78) сейчас: " + (if (md == "reject") "отклонять" else if (md == "silence") "без звука" else "только предупреждать"),
+            "For a risky (78) number now: " + (if (md == "reject") "reject" else if (md == "silence") "silence" else "warn only")
+        )
+        callModeInfo.setTextColor(pal.ink)
         syncPills()
+    }
+
+    private fun setCallMode(mode: String) {
+        prefs.edit().putString("call_mode", mode).apply()
+        refreshCallUi()
+    }
+
+    private fun requestContacts() {
+        if (CallRisk.hasContactsAccess(this)) {
+            toast(L("Kontaktlarga ruxsat berilgan", "Доступ к контактам уже есть", "Contacts access is already granted"))
+            return
+        }
+        requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 51)
+    }
+
+    /** Bosh ekrandagi umumiy himoya holati: nima yoqilgan, nima yoqilmagan. */
+    private class HeroItem(val label: String, val on: Boolean, val fix: () -> Unit)
+
+    private fun refreshHero() {
+        if (!::heroBox.isInitialized) return
+        heroBox.removeAllViews()
+        val items = listOf(
+            HeroItem(L("Xabar qalqoni: SMS va Telegram", "Щит сообщений: SMS и Telegram", "Message shield: SMS and Telegram"), shieldEnabled()) {
+                openSettings("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+            },
+            HeroItem(L("Qo'ng'iroq qalqoni: 78 va chet el raqamlari", "Щит звонков: номера 78 и иностранные", "Call shield: 78 and foreign numbers"), callShieldOn()) {
+                requestCallRole()
+            },
+            HeroItem(L("Kontaktlarga ruxsat: tanish raqamni ajratish", "Доступ к контактам: отличать знакомые номера", "Contacts access: tell known numbers apart"), CallRisk.hasContactsAccess(this)) {
+                requestContacts()
+            },
+            HeroItem(L("Real vaqt himoyasi: yangi ilova va APK", "Защита в реальном времени: новые приложения и APK", "Real-time protection: new apps and APKs"), prefs.getBoolean("guard", false)) {
+                guardSwitch.isChecked = true
+            }
+        )
+        val onCount = items.count { it.on }
+        val tone = if (onCount == items.size) pal.good else if (onCount >= 2) pal.warn else pal.bad
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(12))
+            background = gradBg(mix(pal.card, tone, 0.26f), pal.card, 22, mix(pal.line, tone, 0.6f))
+            layoutParams = lp(16)
+        }
+        c.addView(tv(L("Firibgarlikdan himoya: $onCount/${items.size}", "Защита от мошенников: $onCount/${items.size}", "Scam protection: $onCount/${items.size}"), 18f, true))
+        c.addView(
+            tv(
+                if (onCount == items.size) L("Hamma asosiy qalqonlar yoqilgan.", "Все основные щиты включены.", "All main shields are on.")
+                else L("Yoqilmagan qatorni bosib, yoqing.", "Нажмите на невключённую строку, чтобы включить.", "Tap a row that is off to turn it on."),
+                12f, false, pal.sub
+            )
+        )
+        for (item in items) {
+            val row = tv(
+                (if (item.on) "✅  " else "⚠️  ") + item.label + (if (item.on) "" else "  ›"),
+                13f, !item.on, if (item.on) pal.ink else pal.warn
+            )
+            row.setPadding(0, dp(9), 0, dp(9))
+            if (!item.on) {
+                row.isClickable = true
+                row.setOnClickListener { item.fix() }
+            }
+            c.addView(row)
+        }
+        heroBox.addView(c)
+    }
+
+    /** «Hozir menga qo'ng'iroq qilishyapti»: bosqichma-bosqich harakatlar. */
+    private fun showSos() {
+        results.removeAllViews()
+        status.text = ""
+        val c = card(0)
+        c.background = gradBg(mix(pal.card, pal.bad, 0.22f), pal.card, 22, mix(pal.line, pal.bad, 0.6f))
+        c.addView(tv(L("To'xtang. Quyidagini bajaring", "Остановитесь. Сделайте следующее", "Stop. Do the following"), 19f, true, pal.bad))
+        val steps = listOf(
+            L("1) Qo'ng'iroqni tugating. Qayta qo'ng'iroq qilmang, «bank xodimi» bilan gaplashishda davom etmang.",
+                "1) Завершите звонок. Не перезванивайте и не продолжайте разговор с «сотрудником банка».",
+                "1) Hang up. Do not call back or keep talking to the \"bank employee\"."),
+            L("2) Hech kimga SMS-kod, Telegram kodi, karta raqami, amal qilish muddati yoki PIN aytmang. Bank bularni so'ramaydi.",
+                "2) Никому не называйте SMS-коды, код Telegram, номер карты, срок действия и PIN. Банк их не спрашивает.",
+                "2) Tell no one any SMS or Telegram code, card number, expiry date or PIN. A bank never asks for them."),
+            L("3) Ilova o'rnatgan yoki fayl ochgan bo'lsangiz: Wi-Fi va mobil internetni o'chiring, so'ng «Ilovalarimni tekshir» ni bosing va tanimaydigan ilovani o'chiring.",
+                "3) Если вы установили приложение или открыли файл: отключите Wi-Fi и мобильный интернет, затем нажмите «Проверить приложения» и удалите незнакомое.",
+                "3) If you installed an app or opened a file: turn off Wi-Fi and mobile data, then tap \"Scan my apps\" and remove anything unfamiliar."),
+            L("4) Bankka o'zingiz (rasmiy raqam yoki bank ilovasi orqali) murojaat qilib, kartani bloklang. Tezkor murojaat pulni saqlab qolish imkonini oshiradi.",
+                "4) Сами обратитесь в банк (по официальному номеру или через приложение банка) и заблокируйте карту. Быстрое обращение повышает шансы сохранить деньги.",
+                "4) Contact your bank yourself (official number or bank app) and block the card. Acting fast improves the chance of saving the money."),
+            L("5) Telegram: Sozlamalar → Qurilmalar bo'limida begona seanslarni tugating va ikki bosqichli parolni yoqing.",
+                "5) Telegram: Настройки → Устройства: завершите чужие сеансы и включите двухэтапную проверку.",
+                "5) Telegram: Settings → Devices: end unknown sessions and enable two-step verification.")
+        )
+        for (s in steps) c.addView(tv(s, 14f).apply { layoutParams = lp(10) })
+        results.addView(c)
+        results.addView(button(L("📱 Ilovalarimni tekshir", "📱 Проверить приложения", "📱 Scan my apps"), 0xFF2563EB.toInt()) { scanInstalled() })
+        results.addView(button(L("🧾 Politsiya uchun dalil to'plami", "🧾 Сбор доказательств для полиции", "🧾 Evidence report for the police"), 0xFF7C3AED.toInt()) { buildEvidence() })
+        scrollToResults()
+    }
+
+    private fun trendRow(title: String, body: String): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = lp(10)
+        addView(tv(title, 14f, true))
+        addView(tv(body, 12f, false, pal.sub))
+    }
+
+    /** O'zbekistonda eng ko'p uchragan firibgarlik usullari (2026) va ulardan himoya. */
+    private fun buildTrendsCard(): LinearLayout {
+        val t = card()
+        t.addView(
+            cardHeader(
+                "📈", L("2026: eng ko'p uchragan usullar", "2026: самые частые схемы", "2026: the most common schemes"),
+                L("O'zbekistonda nimadan ehtiyot bo'lish kerak", "Чего остерегаться в Узбекистане", "What to watch out for in Uzbekistan"),
+                0xFFF59E0B.toInt()
+            )
+        )
+        t.addView(
+            trendRow(
+                L("1. Zararli APK (Telegram'da «to'y taklifnomasi», «sud chaqiruvi», «foto»)", "1. Вредоносный APK (в Telegram: «приглашение на свадьбу», «повестка», «фото»)", "1. Malicious APK (on Telegram: \"wedding invitation\", \"court summons\", \"photo\")"),
+                L("Eng keng tarqalgan usul: Markaziy bank ma'lumotiga ko'ra 18 830 holat, zarar 79,3 mlrd so'm. Telegram'dan kelgan .apk faylni hech qachon o'rnatmang. «Ulashish → Qo'riqchi Pro» orqali tekshiring.",
+                    "Самая массовая схема: по данным Центробанка 18 830 случаев, ущерб 79,3 млрд сумов. Никогда не устанавливайте .apk из Telegram. Проверьте через «Поделиться → Qo'riqchi Pro».",
+                    "The most widespread scheme: 18,830 cases, UZS 79.3bn in losses per the Central Bank. Never install an .apk from Telegram. Check it via Share → Qo'riqchi Pro.")
+            )
+        )
+        t.addView(
+            trendRow(
+                L("2. «Bank / Markaziy bank / operator / prokuratura» qo'ng'irog'i (78 va soxta raqamlar)", "2. Звонок «из банка / Центробанка / оператора / прокуратуры» (номера 78 и подменные)", "2. A call from a \"bank / central bank / operator / prosecutor\" (78 and spoofed numbers)"),
+                L("Shunday qo'ng'iroqlar bo'yicha 611 holat, zarar 27,7 mlrd so'm. Raqam ekranda o'zgartirilishi mumkin: 78 prefiksi ko'rinishi qo'ng'iroq aynan shu operatordan kelganini isbotlamaydi. Qo'ng'iroqni ko'tarishning o'zi pulni yechmaydi, xavf kod, karta ma'lumoti aytilganda yoki ilova o'rnatilganda boshlanadi.",
+                    "По таким звонкам 611 случаев, ущерб 27,7 млрд сумов. Номер на экране можно подделать: префикс 78 не доказывает, что звонок идёт от этого оператора. Сам по себе ответ на звонок деньги не списывает, опасность начинается, когда вы называете код, данные карты или ставите приложение.",
+                    "611 cases from such calls, UZS 27.7bn in losses. The number on screen can be faked: a 78 prefix does not prove the call came from that operator. Answering alone does not drain money; the danger starts when you give a code or card data or install an app.")
+            )
+        )
+        t.addView(
+            trendRow(
+                L("3. Telegram akkauntini egallash", "3. Захват аккаунта Telegram", "3. Telegram account takeover"),
+                L("2 808 holat, zarar 21,9 mlrd so'm. «Ovoz bering», «bepul Premium», «Salom ona, yangi raqamim» kabi xabarlar orqali kod so'raladi. Ikki bosqichli parolni yoqing, kodni hech kimga bermang.",
+                    "2 808 случаев, ущерб 21,9 млрд сумов. Код выманивают сообщениями «проголосуйте», «бесплатный Premium», «привет, мам, у меня новый номер». Включите двухэтапную проверку, никому не называйте код.",
+                    "2,808 cases, UZS 21.9bn in losses. Codes are phished with \"vote for me\", \"free Premium\", \"hi mom, new number\" messages. Enable two-step verification and never share a code.")
+            )
+        )
+        t.addView(
+            trendRow(
+                L("4. «Shartnomani uzaytirish» + soxta Markaziy bank xabari", "4. «Продление договора» + поддельное сообщение Центробанка", "4. \"Contract renewal\" + a fake Central Bank message"),
+                L("Avval operator xodimi sifatida shaxsiy ma'lumot so'raladi, keyin Telegram'da rasmiy logotipli soxta Markaziy bank xabari keladi. Markaziy bank jismoniy shaxslarga kredit bermaydi.",
+                    "Сначала «оператор» выпытывает личные данные, затем в Telegram приходит поддельное сообщение «Центробанка» с логотипом. Центробанк не выдаёт кредиты физлицам.",
+                    "First a fake operator collects personal data, then a fake Central Bank message with an official logo arrives on Telegram. The Central Bank does not lend to individuals.")
+            )
+        )
+        t.addView(
+            tv(
+                L("Manba: O'zbekiston Markaziy banki va IIV ma'lumotlari, 2026.", "Источник: данные Центробанка и МВД Узбекистана, 2026.", "Source: Central Bank and Interior Ministry of Uzbekistan data, 2026."),
+                11f, false, pal.sub
+            ).apply { layoutParams = lp(8) }
+        )
+        fold(t)
+        return t
     }
 
     private fun requestCallRole() {
@@ -848,78 +1002,6 @@ class MainActivity : Activity() {
         } else {
             toast(L("Raqam noto'g'ri", "Неверный номер", "Invalid number"))
         }
-    }
-
-    private fun refreshNetUi() {
-        if (DnsShield.running) {
-            netStatus.text = L("✅ Faol: ${DnsShield.total} ta so'rov ko'rildi, ${DnsShield.blockedCount} tasi to'sildi.", "✅ Активно: просмотрено запросов: ${DnsShield.total}, заблокировано: ${DnsShield.blockedCount}.", "✅ Active: ${DnsShield.total} requests seen, ${DnsShield.blockedCount} blocked.")
-            netStatus.setTextColor(pal.good)
-            netBtn.text = L("Nazoratni o'chirish", "Выключить контроль", "Disable monitoring")
-        } else {
-            netStatus.text = L("Hozir o'chiq.", "Сейчас выключено.", "Currently off.")
-            netStatus.setTextColor(pal.warn)
-            netBtn.text = L("Nazoratni yoqish", "Включить контроль", "Enable monitoring")
-        }
-        syncPills()
-    }
-
-    private fun toggleNet() {
-        if (DnsShield.running) {
-            startService(Intent(this, DnsShield::class.java).setAction(DnsShield.ACTION_STOP))
-            netStatus.postDelayed({ refreshNetUi() }, 800)
-            return
-        }
-        val i = VpnService.prepare(this)
-        if (i != null) {
-            startActivityForResult(i, 41)
-        } else {
-            startNet()
-        }
-    }
-
-    private fun startNet() {
-        startService(Intent(this, DnsShield::class.java))
-        netStatus.postDelayed({ refreshNetUi() }, 800)
-    }
-
-    private fun showNet() {
-        results.removeAllViews()
-        status.text = ""
-        refreshNetUi()
-        val list = DnsShield.recent()
-        val head = card(0)
-        head.addView(cardHeader("🛰️", "So'nggi ulanishlar", "Qaysi ilova qaysi manzilni so'ragani. Ilova nomi ba'zi telefonlarda aniqlanmasligi mumkin.", 0xFF0EA5E9.toInt()))
-        head.addView(
-            tv(
-                if (DnsShield.running) "Nazorat faol: ${DnsShield.total} ta so'rov, ${DnsShield.blockedCount} tasi to'sildi."
-                else "Nazorat o'chiq. Avval «Nazoratni yoqish» ni bosing.",
-                13f, true, if (DnsShield.running) pal.good else pal.warn
-            ).apply { layoutParams = lp(8) }
-        )
-        results.addView(head)
-        if (list.isEmpty()) {
-            results.addView(card().apply {
-                addView(tv("Hali ma'lumot yo'q. Nazorat yoqilgach, bir oz internetdan foydalaning.", 13f, false, pal.sub))
-            })
-            scrollToResults()
-            return
-        }
-        val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        val box = card()
-        var lastKey = ""
-        var shown = 0
-        for (e in list) {
-            val key = e.app + "|" + e.domain
-            if (key == lastKey) continue
-            lastKey = key
-            if (shown >= 80) break
-            shown++
-            val mark = if (e.blocked) "⛔ " else if (e.flagged) "⚠️ " else ""
-            val color = if (e.blocked) pal.bad else if (e.flagged) pal.warn else pal.ink
-            box.addView(tv("$mark${fmt.format(Date(e.time))}  ${e.app} → ${e.domain}", 12f, e.blocked || e.flagged, color))
-        }
-        results.addView(box)
-        scrollToResults()
     }
 
     private fun runPermWatch() {
@@ -950,41 +1032,6 @@ class MainActivity : Activity() {
                 }
                 scrollToResults()
             }
-        }.start()
-    }
-
-    private fun findFamChat() {
-        val t = famToken.text.toString().trim()
-        if (!Family.validToken(t)) {
-            toast("Token shakli noto'g'ri")
-            return
-        }
-        toast("Qidirilmoqda…")
-        Thread {
-            val id = Family.findChatId(t)
-            runOnUiThread {
-                if (id == null) {
-                    toast("Topilmadi. Avval botingizga kirib /start yozing")
-                } else {
-                    famChat.setText(id)
-                    toast("Chat ID topildi")
-                }
-            }
-        }.start()
-    }
-
-    private fun saveFamily() {
-        val t = famToken.text.toString().trim()
-        val c = famChat.text.toString().trim()
-        if (!Family.validToken(t) || c.isEmpty()) {
-            toast("Token va Chat ID ni to'g'ri kiriting")
-            return
-        }
-        Family.save(this, t, c, famName.text.toString())
-        toast("Saqlandi, sinov xabari yuborilmoqda…")
-        Thread {
-            val err = Family.sendTest(this)
-            runOnUiThread { toast(err ?: "Sinov xabari yuborildi. Telegram'ni tekshiring") }
         }.start()
     }
 
@@ -1275,7 +1322,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF2563EB.toInt(), 0xFF7C3AED.toInt())
+                intArrayOf(0xFF2563EB.toInt(), 0xFF0891B2.toInt())
             ).apply { cornerRadius = dp(18).toFloat() }
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         }
@@ -1283,7 +1330,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(14) }
             addView(tv("Qo'riqchi Pro", 25f, true))
-            addView(tv(L("Telefoningiz xavfsizlik qo'riqchisi", "Страж безопасности вашего телефона", "Your phone's security guardian"), 13f, false, pal.sub))
+            addView(tv(L("Firibgarlikdan himoya", "Защита от мошенников", "Protection against scams"), 13f, false, pal.sub))
         }
         headPill = tv("", 11f, true, Color.WHITE)
         headPill.setPadding(dp(10), dp(5), dp(10), dp(5))
@@ -1300,6 +1347,14 @@ class MainActivity : Activity() {
         for (p in panels) col.addView(p)
 
         // =================== 1-bo'lim: HIMOYA ===================
+        heroBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        p0.addView(heroBox)
+        p0.addView(
+            button(
+                L("🆘 Hozir menga qo'ng'iroq qilishyapti", "🆘 Мне сейчас звонят мошенники", "🆘 Someone is calling me right now"),
+                0xFFDC2626.toInt()
+            ) { showSos() }.apply { layoutParams = lp(12) }
+        )
         summaryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         p0.addView(summaryBox)
         homeBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1379,10 +1434,28 @@ class MainActivity : Activity() {
         val callDetail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         callDetail.addView(
             tv(
-                L("Xavf bazasidagi yoki o'zingiz qo'shgan raqamdan qo'ng'iroq kelsa, ogohlantiradi yoki rad etadi. Raqam qo'shish: «Sozlamalar» bo'limi → Xavf bazasi.", "Если звонит номер из базы угроз или добавленный вами, приложение предупредит или отклонит звонок. Добавить номер: вкладка «Настройки» → База угроз.", "If a number from the threat database or one you added calls, the app warns you or rejects the call. Add a number: Settings tab → Threat database."),
+                L(
+                    "Kontaktlaringizda yo'q 78 raqamlaridan va chet el raqamlaridan qo'ng'iroq kelsa, darhol ogohlantiradi. Shundan keyin 30 daqiqa ichida kod kelsa yoki ilova/APK o'rnatilsa, xavf signali kuchayadi. Raqam telefondan tashqariga chiqmaydi.",
+                    "Предупреждает о звонках с номеров на 78 и иностранных номеров, которых нет в контактах. Если после этого в течение 30 минут придёт код или будет установлено приложение/APK, сигнал опасности усиливается. Номера не покидают телефон.",
+                    "Warns about calls from 78 numbers and foreign numbers that are not in your contacts. If a code arrives or an app/APK is installed within 30 minutes after that, the alert escalates. Numbers never leave your phone."
+                ),
                 11f, false, pal.sub
             ).apply { layoutParams = lp(8) }
         )
+        callDetail.addView(
+            button(L("Kontaktlarga ruxsat berish", "Дать доступ к контактам", "Allow contacts access"), 0xFF0EA5E9.toInt()) { requestContacts() }
+        )
+        callModeInfo = tv("", 12f, true)
+        callModeInfo.layoutParams = lp(10)
+        callDetail.addView(callModeInfo)
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = lp(6)
+        }
+        modeRow.addView(smallBtn(L("Ogohlantirish", "Предупредить", "Warn")) { setCallMode("warn") })
+        modeRow.addView(smallBtn(L("Ovozsiz", "Без звука", "Silence")) { setCallMode("silence") })
+        modeRow.addView(smallBtn(L("Rad etish", "Отклонить", "Reject")) { setCallMode("reject") })
+        callDetail.addView(modeRow)
         val rej = Switch(this)
         rej.text = L("Bazadagi raqamni avtomatik rad etish", "Автоматически отклонять номера из базы", "Auto-reject numbers from the database")
         rej.setTextColor(pal.ink)
@@ -1392,27 +1465,17 @@ class MainActivity : Activity() {
         callDetail.addView(rej)
         callDetail.addView(
             tv(
-                L("Yoqilmasa: Sozlamalar → Ilovalar → Standart ilovalar → «Qo'ng'iroqlarni aniqlash va spamdan himoya» ichidan Qo'riqchi Pro ni tanlang.", "Если не включается: Настройки → Приложения → Приложения по умолчанию → «Определитель номера и защита от спама» и выберите Qo'riqchi Pro.", "If it won't enable: Settings → Apps → Default apps → «Caller ID & spam» and choose Qo'riqchi Pro."),
+                L(
+                    "Yoqilmasa: Sozlamalar → Ilovalar → Standart ilovalar → «Qo'ng'iroqlarni aniqlash va spamdan himoya» ichidan Qo'riqchi Pro ni tanlang.",
+                    "Если не включается: Настройки → Приложения → Приложения по умолчанию → «Определитель номера и защита от спама» и выберите Qo'riqchi Pro.",
+                    "If it won't enable: Settings → Apps → Default apps → «Caller ID & spam» and choose Qo'riqchi Pro."
+                ),
                 11f, false, pal.sub
             ).apply { layoutParams = lp(8) }
         )
-
-        netStatus = tv("", 13f, true)
-        netBtn = button(L("Nazoratni yoqish", "Включить контроль", "Enable monitoring"), 0xFF0EA5E9.toInt()) { toggleNet() }
-        val netDetail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        netDetail.addView(
-            tv(
-                L("Ilovalar qaysi manzillarga ulanayotganini ko'radi va xavfli manzillarni to'sadi. Faqat manzil nomlari ko'riladi, ma'lumotingiz o'qilmaydi. «Shaxsiy DNS» (Private DNS) yoqilgan bo'lsa, nazorat ishlamaydi. Yoqilganda tepada VPN belgisi (kalit) ko'rinadi, bu normal.", "Показывает, к каким адресам подключаются приложения, и блокирует опасные. Видны только названия адресов, ваши данные не читаются. Если включён «Частный DNS» (Private DNS), контроль не работает. При включении вверху появится значок VPN (ключ), это нормально.", "Shows which addresses apps connect to and blocks dangerous ones. Only address names are seen; your data is not read. If «Private DNS» is on, monitoring does not work. When enabled, a VPN icon (key) appears at the top; this is normal."),
-                11f, false, pal.sub
-            ).apply { layoutParams = lp(8) }
-        )
-        val netRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = lp(8)
-        }
-        netRow.addView(smallBtn(L("So'nggi ulanishlar", "Последние подключения", "Recent connections")) { showNet() })
-        netDetail.addView(netRow)
+        shieldRow(shields, L("📞 Qo'ng'iroq qalqoni", "📞 Щит звонков", "📞 Call shield"), callStatus, callBtn, callDetail)
         p0.addView(shields)
+        p0.addView(buildTrendsCard())
 
         // =================== 2-bo'lim: TEKSHIRISH ===================
         p1.addView(
@@ -1484,41 +1547,6 @@ class MainActivity : Activity() {
         fold(langCard)
         p3.addView(langCard)
 
-        // Oila himoyasi
-        val fam = card()
-        fam.addView(cardHeader("👪", L("Oila himoyasi", "Семейная защита", "Family protection"), L("Yaqiningiz telefonida xavf topilsa, sizning Telegram'ingizga xabar boradi.", "Если на телефоне близкого найдётся угроза, вам придёт сообщение в Telegram.", "If a threat is found on a relative's phone, you get a message in Telegram."), 0xFF8B5CF6.toInt()))
-        val famBody = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        famBody.addView(
-            tv(
-                L("1) Telegram'da @BotFather ga /newbot yozing, bot yarating va tokenni oling.\n2) O'zingiz yaratgan botga kirib /start bosing.\n3) Tokenni shu yerga qo'ying va «Chat ID ni topish» ni bosing.\n4) Yaqiningiz telefonida ham xuddi shu ma'lumotni kiriting va «Saqlash va sinash» ni bosing.\nXabarda faqat jo'natuvchi nomi va xavf sababi bo'ladi, xabar matni yuborilmaydi.", "1) В Telegram напишите @BotFather команду /newbot, создайте бота и получите токен.\n2) Откройте созданного бота и нажмите /start.\n3) Вставьте токен сюда и нажмите «Найти Chat ID».\n4) На телефоне близкого введите те же данные и нажмите «Сохранить и проверить».\nВ сообщении будут только имя отправителя и причина угрозы, текст сообщения не отправляется.", "1) In Telegram, message @BotFather with /newbot, create a bot and get the token.\n2) Open your bot and press /start.\n3) Paste the token here and press «Find Chat ID».\n4) On your relative's phone enter the same data and press «Save and test».\nThe message contains only the sender name and the reason for the alert; message text is not sent."),
-                12f, false, pal.sub
-            ).apply { layoutParams = lp(8) }
-        )
-        famToken = field(L("Bot tokeni", "Токен бота", "Bot token"))
-        famToken.setText(Family.token(this))
-        famChat = field("Chat ID")
-        famChat.inputType = InputType.TYPE_CLASS_TEXT
-        famChat.setText(Family.chat(this))
-        famName = field(L("Telefon nomi (masalan: Dadam telefoni)", "Название телефона (например: Телефон папы)", "Phone name (e.g. Dad's phone)"))
-        famName.setText(Family.name(this))
-        famBody.addView(famToken)
-        famBody.addView(famChat)
-        famBody.addView(famName)
-        famBody.addView(button(L("Chat ID ni topish", "Найти Chat ID", "Find Chat ID"), 0xFF8B5CF6.toInt()) { findFamChat() })
-        famBody.addView(button(L("Saqlash va sinash", "Сохранить и проверить", "Save and test"), 0xFF7C3AED.toInt()) { saveFamily() })
-        famBody.addView(button(L("O'chirish", "Выключить", "Turn off"), pal.sub) {
-            Family.disable(this)
-            toast(L("Oila himoyasi o'chirildi", "Семейная защита выключена", "Family protection turned off"))
-        })
-        fam.addView(button(if (Family.isOn(this)) L("Sozlash (yoqilgan)", "Настроить (включено)", "Set up (on)") else L("Sozlash", "Настроить", "Set up"), 0xFF8B5CF6.toInt()) {
-            famBody.visibility = if (famBody.visibility == View.GONE) View.VISIBLE else View.GONE
-        })
-        fam.addView(famBody)
-        fold(fam)
-
         // Xavf bazasi va qora ro'yxat
         val base = card()
         base.addView(cardHeader("🌐", L("Xavf bazasi va qora ro'yxat", "База угроз и чёрный список", "Threat database & blacklist"), L("Firibgar raqam, havola va fayllar ro'yxati internetdan yangilanadi. O'zingiz ham raqam qo'shishingiz mumkin.", "Список мошеннических номеров, ссылок и файлов обновляется из интернета. Вы также можете добавлять свои номера.", "The list of scam numbers, links and files updates from the internet. You can add your own numbers too."), 0xFF0891B2.toInt()))
@@ -1528,6 +1556,8 @@ class MainActivity : Activity() {
         base.addView(button(L("Bazani yangilash", "Обновить базу", "Update database"), 0xFF0891B2.toInt()) { refreshBase() })
         callInput = field(L("Qora ro'yxatga raqam (+998...)", "Номер для чёрного списка (+998...)", "Number to blacklist (+998...)"))
         callInput.inputType = InputType.TYPE_CLASS_PHONE
+        base.addView(callInput)
+        base.addView(button(L("Qora ro'yxatga qo'shish", "Добавить в чёрный список", "Add to blacklist"), 0xFFF43F5E.toInt()) { addBlackNumber() })
         base.addView(
             tv(L("Firibgar raqam yoki havola topsangiz, hisobotdagi «Xabar berish» tugmasi bilan yuboring. Ro'yxatga qo'shilishini egasi tekshiradi.", "Нашли мошеннический номер или ссылку — отправьте кнопкой «Xabar berish» в отчёте. Добавление в список проверяет владелец.", "If you find a scam number or link, send it with the «Xabar berish» (Report) button in the result. The owner reviews additions to the list."), 11f, false, pal.sub)
         )
@@ -1579,63 +1609,6 @@ class MainActivity : Activity() {
         lockRow.addView(lockSwitch)
         lockCard.addView(lockRow)
         p3.addView(lockCard)
-
-        // Boshqa ilovalarni qulflash
-        val al = card()
-        al.addView(
-            cardHeader(
-                "🔐", L("Ilovalarni qulflash", "Блокировка приложений", "Lock other apps"),
-                L("Tanlangan ilovalar (Telegram, galereya, bank va boshqalar) ochilishdan oldin telefon ekran qulfini so'raydi.",
-                    "Выбранные приложения (Telegram, галерея, банк и др.) запрашивают блокировку экрана при открытии.",
-                    "Selected apps (Telegram, gallery, bank and others) ask for the screen lock before opening."),
-                0xFFEA580C.toInt()
-            )
-        )
-        alSwitch = Switch(this)
-        alSwitch.text = L("Ilova qulfini yoqish", "Включить блокировку", "Enable app lock")
-        alSwitch.setTextColor(pal.ink)
-        alSwitch.layoutParams = lp(8)
-        alSwitch.setOnCheckedChangeListener { btn, on ->
-            if (updating) return@setOnCheckedChangeListener
-            if (on && !AppLock.ready(this)) {
-                updating = true
-                btn.isChecked = false
-                updating = false
-                toast(L("Avval pastdagi ikkala ruxsatni bering", "Сначала выдайте оба разрешения ниже", "Grant both permissions below first"))
-            } else {
-                AppLock.setEnabled(this, on)
-            }
-        }
-        al.addView(alSwitch)
-        alInfo = tv("", 12f, true)
-        alInfo.layoutParams = lp(8)
-        al.addView(alInfo)
-        al.addView(button(L("1) Foydalanish statistikasi ruxsati", "1) Доступ к статистике использования", "1) Usage access permission"), 0xFFEA580C.toInt()) {
-            try {
-                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            } catch (e: Exception) {
-                toast(L("Sozlamani ochib bo'lmadi", "Не удалось открыть настройки", "Couldn't open the setting"))
-            }
-        })
-        al.addView(button(L("2) Boshqa ilovalar ustidan ko'rsatish", "2) Показ поверх других приложений", "2) Display over other apps"), 0xFFF59E0B.toInt()) {
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } catch (e: Exception) {
-                toast(L("Sozlamani ochib bo'lmadi", "Не удалось открыть настройки", "Couldn't open the setting"))
-            }
-        })
-        al.addView(button(L("3) Ilovalarni tanlash", "3) Выбрать приложения", "3) Choose apps"), 0xFF16A34A.toInt()) { showAppLockPicker() })
-        al.addView(
-            tv(
-                L(
-                    "Xiaomi/Redmi: Ilova sozlamalari → Boshqa ruxsatlar → «Fonda oyna ko'rsatish» (Display pop-up windows while running in the background) ni ham yoqing, aks holda qulf oynasi chiqmasligi mumkin. Telefonda ekran qulfi (PIN yoki barmoq izi) o'rnatilgan bo'lishi shart.",
-                    "Xiaomi/Redmi: Настройки приложения → Другие разрешения → включите также «Всплывающие окна в фоне» (Display pop-up windows while running in the background), иначе окно блокировки может не появиться. На телефоне должна быть установлена блокировка экрана (PIN или отпечаток).",
-                    "Xiaomi/Redmi: App settings → Other permissions → also enable «Display pop-up windows while running in the background», otherwise the lock window may not appear. The phone must have a screen lock (PIN or fingerprint)."
-                ),
-                11f, false, pal.sub
-            ).apply { layoutParams = lp(8) }
-        )
-        fold(al)
 
         // =================== Umumiy: natijalar, hodisalar ===================
         status = tv("", 14f, true)
@@ -1721,7 +1694,7 @@ class MainActivity : Activity() {
 
         refreshShieldUi()
         refreshCallUi()
-        refreshNetUi()
+        refreshHero()
         refreshUnknown()
         selectTab(0, false)
         mainView = outer
@@ -1819,6 +1792,8 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshGuardUi()
+        refreshHero()
+        refreshCallUi()
     }
 
     private fun counterTile(num: Int, label: String, color: Int): LinearLayout =
@@ -1836,85 +1811,6 @@ class MainActivity : Activity() {
         }
 
     // ---------- Ilovalarni qulflash ----------
-
-    private fun refreshAppLockUi() {
-        if (!::alInfo.isInitialized) return
-        val u = AppLock.hasUsage(this)
-        val o = AppLock.hasOverlay(this)
-        val n = AppLock.pkgs(this).size
-        val ok = L("✅", "✅", "✅")
-        val no = "⚠️"
-        alInfo.text = L(
-            (if (u) ok else no) + " Foydalanish statistikasi   " + (if (o) ok else no) + " Ustidan ko'rsatish\nQulflangan ilovalar: $n",
-            (if (u) ok else no) + " Статистика использования   " + (if (o) ok else no) + " Поверх других\nЗаблокировано приложений: $n",
-            (if (u) ok else no) + " Usage access   " + (if (o) ok else no) + " Display over apps\nLocked apps: $n"
-        )
-        alInfo.setTextColor(if (u && o) pal.good else pal.warn)
-        updating = true
-        alSwitch.isChecked = AppLock.enabled(this) && u && o
-        updating = false
-    }
-
-    private fun showAppLockPicker() {
-        results.removeAllViews()
-        status.text = L("Ilovalar ro'yxati olinmoqda…", "Загружается список приложений…", "Loading the app list…")
-        status.setTextColor(pal.ink)
-        scrollToResults()
-        Thread {
-            val pm = packageManager
-            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val apps = try {
-                pm.queryIntentActivities(launcher, 0)
-                    .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-                    .filter { it.first != packageName }
-                    .distinctBy { it.first }
-            } catch (e: Exception) {
-                null
-            }
-            runOnUiThread {
-                status.text = ""
-                if (apps == null) {
-                    status.text = L("Ro'yxatni olib bo'lmadi.", "Не удалось получить список.", "Couldn't load the list.")
-                    return@runOnUiThread
-                }
-                val locked = AppLock.pkgs(this)
-                val sorted = apps.sortedWith(compareBy({ if (it.first in locked) 0 else 1 }, { it.second.lowercase() }))
-                val head = card(0)
-                head.addView(
-                    cardHeader(
-                        "🔐", L("Qaysi ilovalar qulflansin?", "Какие приложения блокировать?", "Which apps to lock?"),
-                        L("Yoqilgan ilovalar ochilganda ekran qulfi so'raladi.", "Включённые приложения запрашивают блокировку экрана при открытии.", "Enabled apps ask for the screen lock when opened."),
-                        0xFFEA580C.toInt()
-                    )
-                )
-                results.addView(head)
-                for ((pkg, label) in sorted) {
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(14), dp(8), dp(14), dp(8))
-                        background = shape(pal.card, 14, pal.line)
-                        layoutParams = lp(8)
-                    }
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-                    }
-                    col.addView(tv(label, 14f, true))
-                    col.addView(tv(pkg, 10f, false, pal.sub))
-                    val sw = Switch(this)
-                    sw.isChecked = pkg in locked
-                    sw.setOnCheckedChangeListener { _, on ->
-                        AppLock.setLocked(this, pkg, on)
-                        refreshAppLockUi()
-                    }
-                    row.addView(col)
-                    row.addView(sw)
-                    results.addView(row)
-                }
-            }
-        }.start()
-    }
 
     // ---------- Bosh ekran: hisoblagichlar, Wi-Fi, ignor ro'yxati, tanishtiruv ----------
 
@@ -2141,43 +2037,6 @@ class MainActivity : Activity() {
         if (shown == 0) {
             unkBox.addView(tv(L("Telegram yoki brauzer topilmadi.", "Telegram или браузер не найдены.", "No Telegram or browser found."), 12f, false, pal.sub))
         }
-    }
-
-    private fun showWifi() {
-        results.removeAllViews()
-        status.text = ""
-        val w = WifiCheck.run(this)
-        val tone = stateColor(w.state)
-        val head = card(0)
-        head.background = gradBg(mix(pal.card, tone, 0.28f), pal.card, 22, mix(pal.line, tone, 0.6f))
-        head.addView(tv("📶", 40f).apply { gravity = Gravity.CENTER })
-        head.addView(tv(w.title, 17f, true, tone).apply { gravity = Gravity.CENTER })
-        results.addView(head)
-        for (l in w.lines) {
-            val col = stateColor(l.state)
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = shape(pal.card, 16, mix(pal.line, col, 0.5f))
-                layoutParams = lp(10)
-            }
-            box.addView(tv(stateIcon(l.state) + "  " + l.text, 13f, l.state == 2, if (l.state == 0) pal.ink else col))
-            results.addView(box)
-        }
-        results.addView(
-            tv(
-                L(
-                    "Wi-Fi nomi va paroli o'qilmaydi va saqlanmaydi. Faqat shifrlash turi tekshiriladi.",
-                    "Название и пароль Wi-Fi не читаются и не сохраняются. Проверяется только тип шифрования.",
-                    "The Wi-Fi name and password are not read or stored. Only the encryption type is checked."
-                ),
-                11f, false, pal.sub
-            ).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(12), 0, 0)
-            }
-        )
-        scrollToResults()
     }
 
     private fun showIgnored() {
@@ -2788,10 +2647,6 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 31) {
             if (resultCode == RESULT_OK) startApp() else finish()
-            return
-        }
-        if (requestCode == 41) {
-            if (resultCode == RESULT_OK) startNet() else toast("Ruxsat berilmadi")
             return
         }
         if (requestCode == 21) {

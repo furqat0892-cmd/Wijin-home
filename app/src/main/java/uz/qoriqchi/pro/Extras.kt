@@ -619,6 +619,69 @@ object ScamText {
                 "oldindan to'lov", "avval to'lov", "komissiya to'lang", "yetkazib berish uchun to'lang",
                 "предоплата", "комиссия"
             )
+        ),
+        // ---- O'zbekistonda 2026-yilda keng tarqalgan usullar (indekslar 10 dan boshlanadi) ----
+        Rule(
+            25, "Masofadan boshqarish ilovasi (AnyDesk, TeamViewer...) yoki ekranni ulashishga undayapti",
+            listOf(
+                "anydesk", "rustdesk", "teamviewer", "quicksupport", "ekranni ulash", "ekran namoyishi",
+                "ekranni ko'rsating", "screen sharing", "демонстрация экрана", "демонстрацию экрана"
+            )
+        ),
+        Rule(
+            20, "Sud chaqiruvi, jarima yoki to'y taklifnomasi niqobi (bunday xabarlarda ko'pincha zararli APK bo'ladi)",
+            listOf(
+                "sud chaqiruv", "chaqiruv qog'oz", "chaqiruv varaq", "sud qaror", "ijro varaqa", "повестка",
+                "taklifnoma", "to'y taklif", "приглашение на свадьбу", "vafot etdi", "marhum"
+            )
+        ),
+        Rule(
+            20, "Mobil operator shartnomasini «uzaytirish» yoki raqam bloklanishi bahonasi",
+            listOf(
+                "shartnomani uzaytir", "shartnoma muddati", "shartnoma tugayapti", "sim karta bloklan",
+                "simkarta bloklan", "raqamingiz o'chiriladi", "raqamingiz bloklan", "договор на номер"
+            )
+        ),
+        Rule(
+            20, "Xato o'tkazma qilingan pulni qaytarish iltimosi",
+            listOf(
+                "xato o'tkazma", "xatolik bilan o'tkaz", "adashib o'tkaz", "adashib tushib", "noto'g'ri o'tkazildi",
+                "pulni qaytarib bering", "ошибочно перевел", "по ошибке перевел"
+            )
+        ),
+        Rule(
+            15, "Pensiya, nafaqa yoki kompensatsiya va'dasi",
+            listOf(
+                "pensiyangiz", "pensiya oshadi", "nafaqa", "kompensatsiya", "subsidiya", "moddiy yordam",
+                "ijtimoiy yordam", "пенсия", "компенсация"
+            )
+        ),
+        Rule(
+            25, "Telegram yoki bank kodini so'rayapti (akkaunt o'g'irlash usuli)",
+            listOf(
+                "telegram kodi", "login kod", "kirish kodi", "kod keldi", "kodni aytib", "kod yubordim",
+                "kodni tashlab", "код для входа"
+            )
+        ),
+        Rule(
+            20, "Bepul premium, ovoz berish yoki konkurs havolasi (Telegram akkauntini o'g'irlash usuli)",
+            listOf(
+                "bepul premium", "telegram premium", "ovoz bering", "ovoz berish", "konkurs", "bepul obuna",
+                "проголосуйте", "голосуйте"
+            )
+        ),
+        Rule(
+            15, "Markaziy bank nomidan kredit yoki o'tkazma xabari (Telegramdagi soxta kanallar ko'p)",
+            listOf(
+                "markaziy bank", "kartangizga kredit", "kredit rasmiylashtirilgan", "kredit olingan",
+                "sizning nomingizga kredit", "центральный банк"
+            )
+        ),
+        Rule(
+            10, "Soxta buyurtma yoki yetkazib berish to'lovi (OLX, Uzum, Yandex)",
+            listOf(
+                "olx", "uzum market", "yandex go", "buyurtma uchun to'lov", "to'lov havolasi", "kuryer"
+            )
         )
     )
 
@@ -654,6 +717,12 @@ object ScamText {
         // Klassik kombinatsiya: kod so'rash + bosim yoki bloklash qo'rquvi
         if (0 in hit && (1 in hit || 3 in hit)) {
             f.add(Finding(15, "Kod so'rash va bosim birga: bu klassik firibgarlik usuli"))
+            total += 15
+        }
+
+        // Eng xavfli kombinatsiya: masofadan boshqarish + bank/davlat nomidan gapirish
+        if (10 in hit && hit.any { it == 0 || it == 3 || it == 4 || it == 11 || it == 12 || it == 17 }) {
+            f.add(Finding(15, "Masofadan boshqarish ilovasi va bank/davlat nomidan gapirish: telefon boshqaruvi firibgarga o'tadi"))
             total += 15
         }
 
@@ -969,104 +1038,6 @@ object Blocklist {
 }
 
 // =====================================================================
-// 7. Oila himoyasi (Telegram bot orqali ogohlantirish)
-// =====================================================================
-
-object Family {
-    private fun prefs(c: Context) = c.getSharedPreferences("qp", Context.MODE_PRIVATE)
-
-    fun token(c: Context): String = prefs(c).getString("fam_token", "") ?: ""
-    fun chat(c: Context): String = prefs(c).getString("fam_chat", "") ?: ""
-    fun name(c: Context): String = prefs(c).getString("fam_name", "") ?: ""
-
-    fun isOn(c: Context): Boolean =
-        prefs(c).getBoolean("fam_on", false) && token(c).isNotBlank() && chat(c).isNotBlank()
-
-    fun save(c: Context, token: String, chat: String, name: String) {
-        prefs(c).edit()
-            .putString("fam_token", token.trim())
-            .putString("fam_chat", chat.trim())
-            .putString("fam_name", name.trim())
-            .putBoolean("fam_on", true)
-            .apply()
-    }
-
-    fun disable(c: Context) {
-        prefs(c).edit().putBoolean("fam_on", false).apply()
-    }
-
-    fun validToken(t: String): Boolean = Regex("^\\d{5,15}:[A-Za-z0-9_-]{20,60}$").matches(t.trim())
-
-    private fun post(token: String, chat: String, text: String): String? {
-        return try {
-            val conn = URL("https://api.telegram.org/bot$token/sendMessage").openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 8000
-            conn.readTimeout = 8000
-            conn.doOutput = true
-            val body = "chat_id=" + URLEncoder.encode(chat, "UTF-8") + "&text=" + URLEncoder.encode(text, "UTF-8")
-            conn.outputStream.use { it.write(body.toByteArray()) }
-            val code = conn.responseCode
-            if (code == 200) null else "Telegram javobi: $code. Token yoki chat ID noto'g'ri bo'lishi mumkin."
-        } catch (e: Exception) {
-            "Internet yo'q yoki Telegram ochilmadi"
-        }
-    }
-
-    /** Sinov xabari yuboradi. null: muvaffaqiyatli, aks holda xato matni. */
-    fun sendTest(c: Context): String? {
-        val t = token(c)
-        if (!validToken(t)) return "Token shakli noto'g'ri"
-        val n = name(c).ifBlank { "Telefon" }
-        return post(t, chat(c), "✅ Qo'riqchi Pro ulandi: $n\nEndi xavf topilsa, shu yerga xabar keladi.")
-    }
-
-    /** Botga yozilgan oxirgi xabardan chat ID ni topadi. */
-    fun findChatId(token: String): String? {
-        if (!validToken(token)) return null
-        return try {
-            val conn = URL("https://api.telegram.org/bot${token.trim()}/getUpdates").openConnection() as HttpURLConnection
-            conn.connectTimeout = 8000
-            conn.readTimeout = 8000
-            if (conn.responseCode != 200) {
-                null
-            } else {
-                val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                val arr = o.optJSONArray("result")
-                var id: String? = null
-                if (arr != null) {
-                    var i = arr.length() - 1
-                    while (i >= 0 && id == null) {
-                        val chat = arr.getJSONObject(i).optJSONObject("message")?.optJSONObject("chat")
-                        if (chat != null) id = chat.optLong("id").toString()
-                        i--
-                    }
-                }
-                id
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /** Jiddiy hodisa bo'lsa (ball 50+), egasiga Telegram orqali xabar yuboradi. */
-    fun alertAsync(c: Context, title: String, detail: String, score: Int) {
-        if (!isOn(c)) return
-        val p = prefs(c)
-        val key = "$title|$detail"
-        val now = System.currentTimeMillis()
-        if (key == p.getString("fam_lastkey", "") && now - p.getLong("fam_lasttime", 0L) < 10L * 60 * 1000) return
-        p.edit().putString("fam_lastkey", key).putLong("fam_lasttime", now).apply()
-        val n = name(c).ifBlank { "Telefon" }
-        val time = SimpleDateFormat("dd.MM HH:mm", Locale.US).format(java.util.Date(now))
-        val msg = "🛡 Qo'riqchi Pro • $n\n⚠️ $title\n$detail\nXavf bahosi: $score/100\n$time"
-        val t = token(c)
-        val ch = chat(c)
-        Thread { post(t, ch, msg) }.start()
-    }
-}
-
-// =====================================================================
 // 8. Xabar qalqoni (kelgan SMS/Telegram xabarlarini firibgarlikka tekshiradi)
 // =====================================================================
 
@@ -1149,6 +1120,8 @@ class MessageShield : NotificationListenerService() {
             }
         }
 
+        if (PostCall.looksLikeCode(text) && PostCall.onCode(this, title.ifBlank { labelOf(pkg) })) return
+
         val r = ScamText.analyze(text, this, title)
         if (r.score < 40) return
 
@@ -1180,369 +1153,6 @@ class MessageShield : NotificationListenerService() {
         getSystemService(NotificationManager::class.java).notify(id, nt)
 
         Store.add(this, "Firibgar xabar: $who", why, r.score)
-    }
-}
-
-// =====================================================================
-// 9. Qo'ng'iroq qalqoni
-// =====================================================================
-
-class CallShield : CallScreeningService() {
-
-    override fun onScreenCall(callDetails: Call.Details) {
-        var resp = CallScreeningService.CallResponse.Builder().build()
-        try {
-            val num = callDetails.handle?.schemeSpecificPart ?: ""
-            val incoming = if (Build.VERSION.SDK_INT >= 29) {
-                callDetails.callDirection == Call.Details.DIRECTION_INCOMING
-            } else {
-                true
-            }
-            if (incoming && num.isNotEmpty() && Blocklist.hasPhone(this, num)) {
-                val reject = getSharedPreferences("qp", Context.MODE_PRIVATE).getBoolean("call_reject", false)
-                alert(num, reject)
-                if (reject) {
-                    resp = CallScreeningService.CallResponse.Builder()
-                        .setDisallowCall(true)
-                        .setRejectCall(true)
-                        .setSkipNotification(true)
-                        .build()
-                }
-            }
-        } catch (e: Exception) {
-            // xatolikda qo'ng'iroqqa aralashmaymiz
-        }
-        respondToCall(callDetails, resp)
-    }
-
-    private fun alert(num: String, rejected: Boolean) {
-        Notifier.channels(this)
-        val id = (System.currentTimeMillis() % 100000L).toInt() + 7000
-        val pi = PendingIntent.getActivity(
-            this, id, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val extra = if (rejected) " Qo'ng'iroq avtomatik rad etildi." else ""
-        val nt = Notification.Builder(this, Notifier.CH_ALERT)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("⚠️ Firibgar raqamdan qo'ng'iroq")
-            .setContentText("$num xavf bazasida bor.$extra")
-            .setStyle(
-                Notification.BigTextStyle().bigText(
-                    "$num raqami firibgarlikda ko'rilgan.$extra\nHech qachon kod, karta raqami yoki parol aytmang. Bank xodimi bunday narsani so'ramaydi."
-                )
-            )
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(id, nt)
-        Store.add(this, "Firibgar raqamdan qo'ng'iroq", num + if (rejected) " (rad etildi)" else "", 70)
-    }
-}
-
-// =====================================================================
-// 10. Tarmoq nazorati (faqat DNS so'rovlarini ko'radigan mahalliy VPN)
-// =====================================================================
-
-data class DnsEntry(
-    val time: Long,
-    val app: String,
-    val domain: String,
-    val blocked: Boolean,
-    val flagged: Boolean
-)
-
-class DnsShield : VpnService() {
-
-    companion object {
-        const val ACTION_STOP = "uz.qoriqchi.pro.DNS_STOP"
-        private const val VPN_DNS = "10.77.0.1"
-
-        @Volatile
-        var running = false
-
-        @Volatile
-        var total = 0
-
-        @Volatile
-        var blockedCount = 0
-
-        private val log = ArrayList<DnsEntry>()
-
-        fun recent(): List<DnsEntry> = synchronized(log) { ArrayList(log) }
-
-        private fun record(e: DnsEntry) {
-            synchronized(log) {
-                log.add(0, e)
-                while (log.size > 150) log.removeAt(log.size - 1)
-            }
-        }
-    }
-
-    private var tun: ParcelFileDescriptor? = null
-    private var worker: Thread? = null
-    private val pool = Executors.newCachedThreadPool()
-    private val outLock = Any()
-    private val alertedAt = HashMap<String, Long>()
-
-    private val telegramApps = setOf(
-        "org.telegram.messenger",
-        "org.telegram.messenger.web",
-        "org.thunderdog.challegram",
-        "org.telegram.plus",
-        "nekox.messenger"
-    )
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            shutdown()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        if (!running) start()
-        return START_NOT_STICKY
-    }
-
-    override fun onRevoke() {
-        shutdown()
-        super.onRevoke()
-    }
-
-    override fun onDestroy() {
-        shutdown()
-        super.onDestroy()
-    }
-
-    private fun start() {
-        val fd: ParcelFileDescriptor? = try {
-            Builder()
-                .setSession("Qo'riqchi Pro")
-                .addAddress("10.77.0.2", 32)
-                .addDnsServer(VPN_DNS)
-                .addRoute(VPN_DNS, 32)
-                .establish()
-        } catch (e: Exception) {
-            null
-        }
-        if (fd == null) {
-            running = false
-            return
-        }
-        tun = fd
-        total = 0
-        blockedCount = 0
-        running = true
-        getSharedPreferences("qp", Context.MODE_PRIVATE).edit().putBoolean("dns_on", true).apply()
-        val t = Thread { loop(fd) }
-        worker = t
-        t.start()
-    }
-
-    private fun shutdown() {
-        running = false
-        try {
-            tun?.close()
-        } catch (e: Exception) {
-            // yopilgan
-        }
-        tun = null
-        getSharedPreferences("qp", Context.MODE_PRIVATE).edit().putBoolean("dns_on", false).apply()
-    }
-
-    private fun loop(fd: ParcelFileDescriptor) {
-        val input = FileInputStream(fd.fileDescriptor)
-        val output = FileOutputStream(fd.fileDescriptor)
-        val buf = ByteArray(32767)
-        try {
-            while (running) {
-                val n = input.read(buf)
-                if (n < 0) break
-                if (n == 0) continue
-                handlePacket(buf.copyOf(n), output)
-            }
-        } catch (e: Exception) {
-            // tun yopildi
-        }
-        running = false
-    }
-
-    private fun u16(b: ByteArray, i: Int): Int = ((b[i].toInt() and 0xFF) shl 8) or (b[i + 1].toInt() and 0xFF)
-
-    private fun handlePacket(pkt: ByteArray, out: FileOutputStream) {
-        if (pkt.size < 28) return
-        if ((pkt[0].toInt() shr 4) != 4) return
-        val ihl = (pkt[0].toInt() and 0x0F) * 4
-        if (pkt[9].toInt() != 17 || pkt.size < ihl + 8) return
-        val srcPort = u16(pkt, ihl)
-        val dstPort = u16(pkt, ihl + 2)
-        if (dstPort != 53) return
-        val dns = pkt.copyOfRange(ihl + 8, pkt.size)
-        val q = parseName(dns) ?: return
-        val domain = q.first
-        val srcIp = pkt.copyOfRange(12, 16)
-        val dstIp = pkt.copyOfRange(16, 20)
-
-        val uid = ownerUid(srcIp, srcPort, dstIp)
-        val pkg = pkgOf(uid)
-        val app = if (pkg != null) labelOf(pkg) else if (uid in 0..9999) "tizim" else "noma'lum ilova"
-        val now = System.currentTimeMillis()
-        total++
-
-        val hit = Blocklist.domainHit(this, domain)
-        if (hit != null) {
-            blockedCount++
-            record(DnsEntry(now, app, domain, true, false))
-            notifyOnce("blk|$app|$hit", "Xavfli manzil bloklandi", "$app → $domain", 60)
-            val resp = nxdomain(dns, q.second)
-            if (resp != null) reply(out, srcIp, srcPort, dstIp, resp)
-            return
-        }
-
-        var flagged = false
-        if (domain == "api.telegram.org" && pkg != null && pkg !in telegramApps && pkg != packageName) {
-            flagged = true
-            notifyOnce(
-                "tg|$pkg", "Shubhali: Telegram bot manziliga ulanish",
-                "$app ilovasi Telegram bot serveriga ulanmoqda. Zararli dasturlar ma'lumotni shu yo'l bilan yuboradi. Ilovani taniysizmi?",
-                55
-            )
-        }
-        record(DnsEntry(now, app, domain, false, flagged))
-        pool.execute { forward(dns, out, srcIp, srcPort, dstIp) }
-    }
-
-    private fun notifyOnce(key: String, title: String, detail: String, score: Int) {
-        val now = System.currentTimeMillis()
-        val last = alertedAt[key]
-        if (last != null && now - last < 6L * 3600 * 1000) return
-        alertedAt[key] = now
-        try {
-            Store.add(this, title, detail, score)
-        } catch (e: Exception) {
-            // yozilmasa ham davom etadi
-        }
-    }
-
-    private fun ownerUid(srcIp: ByteArray, srcPort: Int, dstIp: ByteArray): Int {
-        if (Build.VERSION.SDK_INT < 29) return -1
-        return try {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            cm.getConnectionOwnerUid(
-                OsConstants.IPPROTO_UDP,
-                InetSocketAddress(InetAddress.getByAddress(srcIp), srcPort),
-                InetSocketAddress(InetAddress.getByAddress(dstIp), 53)
-            )
-        } catch (e: Exception) {
-            -1
-        }
-    }
-
-    private fun pkgOf(uid: Int): String? {
-        if (uid < 10000) return null
-        return try {
-            packageManager.getPackagesForUid(uid)?.firstOrNull()
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun labelOf(pkg: String): String = try {
-        val pm = packageManager
-        pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString()
-    } catch (e: Exception) {
-        pkg
-    }
-
-    /** DNS so'rovidan domen nomi va savol qismi tugaydigan joyni oladi. */
-    private fun parseName(d: ByteArray): Pair<String, Int>? {
-        if (d.size < 17) return null
-        var i = 12
-        val sb = StringBuilder()
-        while (true) {
-            if (i >= d.size) return null
-            val len = d[i].toInt() and 0xFF
-            if (len == 0) {
-                i++
-                break
-            }
-            if (len > 63 || i + 1 + len > d.size) return null
-            if (sb.isNotEmpty()) sb.append('.')
-            sb.append(String(d, i + 1, len, Charsets.US_ASCII))
-            i += 1 + len
-        }
-        if (i + 4 > d.size) return null
-        return Pair(sb.toString().lowercase(Locale.ROOT), i + 4)
-    }
-
-    /** "Bunday domen yo'q" javobi. */
-    private fun nxdomain(dns: ByteArray, qEnd: Int): ByteArray? {
-        if (dns.size < qEnd) return null
-        val r = dns.copyOf(qEnd)
-        r[2] = 0x81.toByte()
-        r[3] = 0x83.toByte()
-        for (k in 6..11) r[k] = 0
-        return r
-    }
-
-    private fun forward(dns: ByteArray, out: FileOutputStream, clientIp: ByteArray, clientPort: Int, serverIp: ByteArray) {
-        val servers = arrayOf("1.1.1.1", "8.8.8.8")
-        for (s in servers) {
-            try {
-                val sock = DatagramSocket()
-                try {
-                    protect(sock)
-                    sock.soTimeout = 2500
-                    sock.send(DatagramPacket(dns, dns.size, InetAddress.getByName(s), 53))
-                    val rb = ByteArray(4096)
-                    val rp = DatagramPacket(rb, rb.size)
-                    sock.receive(rp)
-                    reply(out, clientIp, clientPort, serverIp, rb.copyOf(rp.length))
-                    return
-                } finally {
-                    sock.close()
-                }
-            } catch (e: Exception) {
-                // keyingi serverni sinaymiz
-            }
-        }
-    }
-
-    /** DNS javobini IPv4/UDP paket qilib, tun ga yozadi. */
-    private fun reply(out: FileOutputStream, clientIp: ByteArray, clientPort: Int, serverIp: ByteArray, payload: ByteArray) {
-        val total = 28 + payload.size
-        val p = ByteArray(total)
-        p[0] = 0x45.toByte()
-        p[2] = (total shr 8).toByte()
-        p[3] = total.toByte()
-        p[6] = 0x40.toByte()
-        p[8] = 64
-        p[9] = 17
-        System.arraycopy(serverIp, 0, p, 12, 4)
-        System.arraycopy(clientIp, 0, p, 16, 4)
-        var sum = 0
-        var i = 0
-        while (i < 20) {
-            sum += u16(p, i)
-            i += 2
-        }
-        while ((sum shr 16) != 0) sum = (sum and 0xFFFF) + (sum shr 16)
-        val ck = sum.inv() and 0xFFFF
-        p[10] = (ck shr 8).toByte()
-        p[11] = ck.toByte()
-        p[21] = 53
-        p[22] = (clientPort shr 8).toByte()
-        p[23] = clientPort.toByte()
-        val ul = 8 + payload.size
-        p[24] = (ul shr 8).toByte()
-        p[25] = ul.toByte()
-        System.arraycopy(payload, 0, p, 28, payload.size)
-        synchronized(outLock) {
-            try {
-                out.write(p)
-            } catch (e: Exception) {
-                // tun yopilgan
-            }
-        }
     }
 }
 

@@ -28,6 +28,14 @@ Android uchun mustaqil xavfsizlik ilovasi (Kotlin, tashqi kutubxonasiz). Tahlil 
 - **Ruxsatlar auditi**: kamera, mikrofon, joylashuv, SMS, kontaktlar va qo'ng'iroqlar ruxsati berilgan ilovalar ro'yxati, ruxsatni o'zgartirish tugmasi bilan.
 - **Holat kartochkasi**: bosh ekranda oxirgi tekshiruv natijasi.
 
+## v6.0: O'zbekistondagi firibgarlikka qarshi
+- **Qo'ng'iroq qalqoni**: kontaktlaringizda yo'q 78 raqamlari, chet el raqamlari va tekshiruvdan o'tmagan (soxta) raqamlardan qo'ng'iroq kelsa ogohlantiradi. Rejim: faqat ogohlantirish, ovozsiz qilish yoki rad etish.
+- **«Qo'ng'iroqdan keyin» signali**: shubhali qo'ng'iroqdan keyin 30 daqiqa ichida tasdiq kodi kelsa, ilova o'rnatilsa yoki APK yuklansa, kuchli ogohlantirish chiqadi.
+- **Yangi firibgarlik qoidalari**: AnyDesk/ekran ulashish, sud chaqiruvi va to'y taklifnomasi niqobidagi APK, operator «shartnomasi», xato o'tkazma, pensiya/nafaqa, Telegram kodi, «ovoz bering», soxta Markaziy bank.
+- **«Hozir menga qo'ng'iroq qilishyapti»** tugmasi: bosqichma-bosqich harakatlar.
+- Bosh ekranda umumiy himoya holati va 2026-yil usullari haqida qisqa ma'lumot.
+- Olib tashlandi: Telegram-bot orqali «Oila himoyasi», boshqa ilovalarni qulflash (xavfli overlay va foydalanish statistikasi ruxsatlari bilan), VPN/DNS nazorati, Wi-Fi tekshiruvi.
+
 ## APK olish
 **Telefonning o'zidan (kompyutersiz):**
 1. github.com'da bepul hisob oching va yangi repozitoriy yarating.

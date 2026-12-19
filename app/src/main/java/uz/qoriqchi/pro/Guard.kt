@@ -88,7 +88,6 @@ object Store {
             i++
         }
         prefs(c).edit().putString(KEY, out.toString()).apply()
-        if (score >= 50) Family.alertAsync(c, title, detail, score)
     }
 
     @Synchronized
@@ -214,7 +213,6 @@ class ActionReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != Intent.ACTION_BOOT_COMPLETED) return
-        AppLock.start(c)
         val on = c.getSharedPreferences("qp", Context.MODE_PRIVATE).getBoolean("guard", false)
         if (on) {
             try {
@@ -293,6 +291,16 @@ class GuardService : Service() {
                     } catch (e: Exception) {
                         // ogohlantirish chiqmasa ham tekshiruv davom etadi
                     }
+                    try {
+                        val lb = try {
+                            packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString()
+                        } catch (e: Exception) {
+                            pkg
+                        }
+                        PostCall.onInstall(c, lb)
+                    } catch (e: Exception) {
+                        // qo'shimcha ogohlantirish chiqmasa ham tekshiruv davom etadi
+                    }
                 }
                 exec.execute { scanPackage(pkg) }
             }
@@ -364,6 +372,11 @@ class GuardService : Service() {
             if (size > 0 && prev == size) {
                 done.add(p)
                 sizes.remove(p)
+                try {
+                    PostCall.onApkFile(this, f.name)
+                } catch (e: Exception) {
+                    // qo'shimcha ogohlantirish chiqmasa ham tekshiruv davom etadi
+                }
                 scanFile(f)
             }
         }

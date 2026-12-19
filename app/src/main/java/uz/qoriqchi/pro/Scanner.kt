@@ -97,7 +97,8 @@ object Scanner {
     /** Aldov/yangilanish niqobidagi ilovalar uchun xos so'zlar. */
     private val lureWords = listOf(
         "aksiya", "sovg'a", "sovga", "bonus", "lotereya", "yutuq", "kredit", "pul ", "bepul",
-        "yangilanish", "update", "obnovlenie", "подарок", "акция", "бонус", "выигрыш", "кредит"
+        "yangilanish", "update", "obnovlenie", "подарок", "акция", "бонус", "выигрыш", "кредит",
+        "taklifnoma", "chaqiruv", "to'y", "pensiya", "nafaqa", "jarima", "приглашение", "повестка"
     )
 
     private val systemWords = listOf("google", "android system", "system update", "security", "tizim", "yangilanish")
