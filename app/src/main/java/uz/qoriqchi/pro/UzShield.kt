@@ -146,7 +146,7 @@ object CallRisk {
 object UzAlert {
     private const val PI = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
-    fun show(c: Context, id: Int, title: String, text: String, score: Int, eventTitle: String) {
+    fun show(c: Context, id: Int, title: String, text: String, score: Int, eventTitle: String, action: Notification.Action? = null) {
         Notifier.channels(c)
         val open = PendingIntent.getActivity(
             c, id,
@@ -154,7 +154,7 @@ object UzAlert {
             PI
         )
         val first = text.lineSequence().firstOrNull() ?: text
-        val nt = Notification.Builder(c, Notifier.CH_ALERT)
+        val nb = Notification.Builder(c, Notifier.CH_ALERT)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
             .setContentText(first)
@@ -162,7 +162,8 @@ object UzAlert {
             .setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(open)
             .setAutoCancel(true)
-            .build()
+        if (action != null) nb.addAction(action)
+        val nt = nb.build()
         c.getSystemService(NotificationManager::class.java).notify(id, nt)
         Store.add(c, eventTitle, first, score)
     }

@@ -158,7 +158,6 @@ class MainActivity : Activity() {
     private lateinit var guardSwitch: Switch
     private lateinit var permBox: LinearLayout
     private lateinit var clipBox: LinearLayout
-    private lateinit var lockSwitch: Switch
     private lateinit var summaryBox: LinearLayout
     private lateinit var homeBox: LinearLayout
     private var mainView: View? = null
@@ -176,6 +175,8 @@ class MainActivity : Activity() {
     private lateinit var callInput: EditText
     private lateinit var callModeInfo: TextView
     private lateinit var heroBox: LinearLayout
+    private lateinit var tgProgress: TextView
+    private lateinit var tgTrusted: TextView
     private lateinit var pwInfo: TextView
     private var scrollRoot: ScrollView? = null
     private lateinit var msgInput: EditText
@@ -244,29 +245,7 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
         pendingIntent = intent
-        if (needLock()) {
-            setContentView(View(this).apply { setBackgroundColor(pal.bg) })
-            askLock()
-        } else {
-            startApp()
-        }
-    }
-
-    private fun deviceSecure(): Boolean {
-        val km = getSystemService(KeyguardManager::class.java)
-        return km != null && km.isDeviceSecure
-    }
-
-    private fun needLock(): Boolean = prefs.getBoolean("lock", false) && deviceSecure()
-
-    private fun askLock() {
-        val km = getSystemService(KeyguardManager::class.java)
-        @Suppress("DEPRECATION")
-        val i = km?.createConfirmDeviceCredentialIntent(
-            "Qo'riqchi Pro",
-            "Davom etish uchun ekran qulfini kiriting"
-        )
-        if (i == null) startApp() else startActivityForResult(i, 31)
+        startApp()
     }
 
     private fun startApp() {
@@ -853,6 +832,9 @@ class MainActivity : Activity() {
             HeroItem(L("Kontaktlarga ruxsat: tanish raqamni ajratish", "Доступ к контактам: отличать знакомые номера", "Contacts access: tell known numbers apart"), CallRisk.hasContactsAccess(this)) {
                 requestContacts()
             },
+            HeroItem(L("Telegram qalqoni: 3 qadam bajarilgan", "Щит Telegram: выполнены 3 шага", "Telegram shield: 3 steps done"), TgShield.stepsDone(this) == 3) {
+                toast(L("«Telegram qalqoni» kartasidagi qadamlarni bajaring", "Выполните шаги в карточке «Щит Telegram»", "Complete the steps in the Telegram shield card"))
+            },
             HeroItem(L("Real vaqt himoyasi: yangi ilova va APK", "Защита в реальном времени: новые приложения и APK", "Real-time protection: new apps and APKs"), prefs.getBoolean("guard", false)) {
                 guardSwitch.isChecked = true
             }
@@ -917,6 +899,133 @@ class MainActivity : Activity() {
         results.addView(button(L("📱 Ilovalarimni tekshir", "📱 Проверить приложения", "📱 Scan my apps"), 0xFF2563EB.toInt()) { scanInstalled() })
         results.addView(button(L("🧾 Politsiya uchun dalil to'plami", "🧾 Сбор доказательств для полиции", "🧾 Evidence report for the police"), 0xFF7C3AED.toInt()) { buildEvidence() })
         scrollToResults()
+    }
+
+    private fun openTelegram() {
+        for (p in TgShield.PKGS) {
+            val i = packageManager.getLaunchIntentForPackage(p)
+            if (i != null) {
+                startActivity(i)
+                return
+            }
+        }
+        toast(L("Telegram topilmadi", "Telegram не найден", "Telegram not found"))
+    }
+
+    private fun readTrusted(uri: android.net.Uri) {
+        try {
+            val cur = contentResolver.query(
+                uri,
+                arrayOf(
+                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null, null, null
+            )
+            if (cur != null) {
+                if (cur.moveToFirst()) TgShield.setTrusted(this, cur.getString(0) ?: "", cur.getString(1) ?: "")
+                cur.close()
+            }
+        } catch (e: Exception) {
+            toast(L("Kontaktni o'qib bo'lmadi", "Не удалось прочитать контакт", "Could not read the contact"))
+        }
+        refreshTgTrusted()
+    }
+
+    private fun refreshTgTrusted() {
+        val n = TgShield.trustedNumber(this)
+        tgTrusted.text = if (n.isBlank()) {
+            L("Ishonchli odam: tanlanmagan", "Доверенное лицо: не выбрано", "Trusted person: not chosen")
+        } else {
+            L("Ishonchli odam: ", "Доверенное лицо: ", "Trusted person: ") + TgShield.trustedName(this) + " " + n
+        }
+    }
+
+    private fun updateTgProgress() {
+        tgProgress.text = L(
+            "Himoya: ${TgShield.stepsDone(this)}/3 qadam",
+            "Защита: ${TgShield.stepsDone(this)}/3 шагов",
+            "Protection: ${TgShield.stepsDone(this)}/3 steps"
+        )
+    }
+
+    /** Telegram akkauntini egallab olishdan himoya: oddiy 3 qadam va avtomatik kuzatuv. */
+    private fun buildTgCard(): LinearLayout {
+        val t = card()
+        t.addView(
+            cardHeader(
+                "✈️", L("Telegram qalqoni", "Щит Telegram", "Telegram shield"),
+                L("Akkauntingizni egallab olishdan himoya", "Защита аккаунта от захвата", "Protect your account from takeover"),
+                0xFF0EA5E9.toInt()
+            )
+        )
+        tgProgress = tv("", 14f, true)
+        tgProgress.layoutParams = lp(8)
+        t.addView(tgProgress)
+        val steps = listOf(
+            Pair("tg_2fa", L("Ikki bosqichli parolni yoqdim (Sozlamalar → Maxfiylik → Ikki bosqichli tasdiqlash). Bu eng kuchli himoya.",
+                "Включил(а) двухэтапную проверку (Настройки → Конфиденциальность → Двухэтапная проверка). Это самая сильная защита.",
+                "I turned on two-step verification (Settings → Privacy → Two-Step Verification). The strongest protection.")),
+            Pair("tg_dev", L("Qurilmalarni tekshirdim va begona seanslarni tugatdim (Sozlamalar → Qurilmalar).",
+                "Проверил(а) устройства и завершил(а) чужие сеансы (Настройки → Устройства).",
+                "I checked devices and ended unknown sessions (Settings → Devices).")),
+            Pair("tg_code", L("Kirish kodini hech kimga aytmayman, hatto «Telegram xodimi»ga ham.",
+                "Я никому не называю код входа, даже «сотруднику Telegram».",
+                "I never tell a login code to anyone, not even \"Telegram staff\"."))
+        )
+        for (st in steps) {
+            val cb = android.widget.CheckBox(this)
+            cb.text = st.second
+            cb.textSize = 13f
+            cb.setTextColor(pal.ink)
+            cb.isChecked = prefs.getBoolean(st.first, false)
+            cb.setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(st.first, on).apply()
+                updateTgProgress()
+                refreshHero()
+            }
+            t.addView(cb)
+        }
+        t.addView(button(L("Telegramni ochish", "Открыть Telegram", "Open Telegram"), 0xFF0EA5E9.toInt()) { openTelegram() })
+        t.addView(
+            tv(
+                L(
+                    "Avtomatik kuzatuv: «Yangi kirish» va kirish kodi xabarlari kelsa, ilova darhol ogohlantiradi (Xabar qalqoni yoqilgan bo'lsa).",
+                    "Автоматический контроль: при сообщении «Новый вход» или коде входа приложение сразу предупредит (если включён щит сообщений).",
+                    "Automatic watch: when a \"New login\" or login-code message arrives, the app warns you at once (with the message shield on)."
+                ),
+                11f, false, pal.sub
+            ).apply { layoutParams = lp(10) }
+        )
+        tgTrusted = tv("", 12f, true)
+        tgTrusted.layoutParams = lp(10)
+        t.addView(tgTrusted)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = lp(6)
+        }
+        row.addView(smallBtn(L("Ishonchli odamni tanlash", "Выбрать доверенное лицо", "Choose trusted person")) {
+            startActivityForResult(
+                Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI), 61
+            )
+        })
+        row.addView(smallBtn(L("O'chirish", "Убрать", "Remove")) {
+            TgShield.setTrusted(this, "", "")
+            refreshTgTrusted()
+        })
+        t.addView(row)
+        t.addView(
+            tv(
+                L("Yangi kirish aniqlansa, bildirishnomadagi tugma orqali shu odamga ogohlantirish SMS'ini bir tegib yuborasiz.",
+                    "При обнаружении входа вы одним касанием отправите этому человеку SMS-предупреждение из уведомления.",
+                    "If a new login is detected, one tap on the notification button sends this person a warning SMS."),
+                11f, false, pal.sub
+            ).apply { layoutParams = lp(6) }
+        )
+        updateTgProgress()
+        refreshTgTrusted()
+        fold(t, true)
+        return t
     }
 
     private fun trendRow(title: String, body: String): LinearLayout = LinearLayout(this).apply {
@@ -1474,6 +1583,7 @@ class MainActivity : Activity() {
             ).apply { layoutParams = lp(8) }
         )
         shieldRow(shields, L("📞 Qo'ng'iroq qalqoni", "📞 Щит звонков", "📞 Call shield"), callStatus, callBtn, callDetail)
+        p0.addView(buildTgCard())
         p0.addView(shields)
         p0.addView(buildTrendsCard())
 
@@ -1517,17 +1627,6 @@ class MainActivity : Activity() {
         )
         pwInfo = tv(PermWatch.info(this), 11f, false, pal.sub)
         pwInfo.layoutParams = lp(0)
-
-        val auditCard = card()
-        auditCard.addView(cardHeader("🔍", L("Ruxsatlar auditi", "Аудит разрешений", "Permission audit"), L("Qaysi ilova kamera, mikrofon, joylashuv va boshqalarga kira olishini ko'ring.", "Посмотрите, какие приложения имеют доступ к камере, микрофону, геолокации и другому.", "See which apps can access the camera, microphone, location and more."), 0xFFF59E0B.toInt()))
-        for (chunk in Scanner.auditGroups.keys.toList().chunked(3)) {
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = lp(8)
-            }
-            for (n in chunk) r.addView(smallBtn(n) { showAudit(n) })
-            auditCard.addView(r)
-        }
 
         // =================== 4-bo'lim: SOZLAMALAR ===================
         // Til tanlash
@@ -1583,32 +1682,6 @@ class MainActivity : Activity() {
         })
         fold(vtCard)
         p3.addView(vtCard)
-
-        // Ilovani qulflash
-        val lockCard = card()
-        val lockRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val lockText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-            addView(cardHeader("🔒", L("Ilovani qulflash", "Блокировка приложения", "App lock"), L("Ochishda telefon ekran qulfi (PIN, barmoq izi) so'raladi.", "При открытии запрашивается блокировка экрана (PIN, отпечаток).", "Asks for the screen lock (PIN, fingerprint) when opening."), 0xFFDB2777.toInt()))
-        }
-        lockSwitch = Switch(this)
-        lockSwitch.isChecked = prefs.getBoolean("lock", false)
-        lockSwitch.setOnCheckedChangeListener { btn, on ->
-            if (on && !deviceSecure()) {
-                btn.isChecked = false
-                toast(L("Avval telefonda ekran qulfini (PIN yoki barmoq izi) o'rnating", "Сначала установите блокировку экрана на телефоне (PIN или отпечаток)", "First set up a screen lock (PIN or fingerprint) on your phone"))
-            } else {
-                prefs.edit().putBoolean("lock", on).apply()
-            }
-        }
-        lockRow.addView(lockText)
-        lockRow.addView(lockSwitch)
-        lockCard.addView(lockRow)
-        p3.addView(lockCard)
 
         // =================== Umumiy: natijalar, hodisalar ===================
         status = tv("", 14f, true)
@@ -1885,17 +1958,6 @@ class MainActivity : Activity() {
             apps.badge.text = L("Tekshirilmagan", "Не проверено", "Not scanned")
         }
         val vuln = addStat(c, "🩺", L("Telefon zaifliklari", "Уязвимости телефона", "Phone weaknesses"), details) { showHealth() }
-        val priv = addStat(c, "🕵️", L("Maxfiylik tahdidlari", "Угрозы приватности", "Privacy threats"), details) { showOrigin() }
-        c.addView(
-            tv(
-                L(
-                    "«Maxfiylik»: do'kondan tashqari o'rnatilgan va kamera, mikrofon, joylashuv, SMS yoki kontaktga ruxsati bor ilovalar soni.",
-                    "«Приватность»: число приложений не из магазина с доступом к камере, микрофону, геолокации, SMS или контактам.",
-                    "«Privacy»: number of apps installed outside the store that can access the camera, microphone, location, SMS or contacts."
-                ),
-                11f, false, pal.sub
-            ).apply { layoutParams = lp(4) }
-        )
         homeBox.addView(c)
 
         Thread {
@@ -1904,14 +1966,8 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 -1
             }
-            val p = try {
-                HomeStats.privacy(this)
-            } catch (e: Exception) {
-                -1
-            }
             runOnUiThread {
                 if (v >= 0) setStat(vuln, v)
-                if (p >= 0) setStat(priv, p)
             }
         }.start()
     }
@@ -2310,44 +2366,6 @@ class MainActivity : Activity() {
         scanBar?.progress = i
     }
 
-    private fun showAudit(group: String) {
-        results.removeAllViews()
-        status.text = "Ruxsatlar tekshirilmoqda…"
-        status.setTextColor(pal.ink)
-        Thread {
-            val a = audit ?: try {
-                Scanner.permissionAudit(this)
-            } catch (e: Exception) {
-                null
-            }
-            if (a != null) audit = a
-            runOnUiThread {
-                if (a == null) {
-                    status.text = "Ruxsatlarni o'qib bo'lmadi."
-                    return@runOnUiThread
-                }
-                val list = a[group] ?: emptyList()
-                status.text = "$group ruxsati berilgan ilovalar: ${list.size} ta"
-                for ((label, pkg) in list) {
-                    val c = card(8)
-                    c.addView(tv(label, 15f, true))
-                    c.addView(tv(pkg, 11f, false, pal.sub))
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        layoutParams = lp(6)
-                    }
-                    row.addView(smallBtn("Ruxsatni o'zgartirish") {
-                        startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
-                        )
-                    })
-                    c.addView(row)
-                    results.addView(c)
-                }
-            }
-        }.start()
-    }
-
     private fun refreshEvents() {
         events.removeAllViews()
         val list = Store.list(this)
@@ -2645,12 +2663,12 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 31) {
-            if (resultCode == RESULT_OK) startApp() else finish()
-            return
-        }
         if (requestCode == 21) {
             refreshCallUi()
+            return
+        }
+        if (requestCode == 61) {
+            if (resultCode == RESULT_OK) data?.data?.let { readTrusted(it) }
             return
         }
         if (requestCode == 11 && resultCode == RESULT_OK) {

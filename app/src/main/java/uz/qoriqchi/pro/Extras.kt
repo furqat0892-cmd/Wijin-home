@@ -1121,6 +1121,7 @@ class MessageShield : NotificationListenerService() {
         }
 
         if (PostCall.looksLikeCode(text) && PostCall.onCode(this, title.ifBlank { labelOf(pkg) })) return
+        if (pkg in TgShield.PKGS && TgShield.onNotification(this, text)) return
 
         val r = ScamText.analyze(text, this, title)
         if (r.score < 40) return

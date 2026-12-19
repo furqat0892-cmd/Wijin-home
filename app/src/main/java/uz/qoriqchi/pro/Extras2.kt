@@ -31,15 +31,6 @@ object HomeStats {
     fun vulnerabilities(ctx: Context): Int =
         PhoneHealth.run(ctx).checks.count { it.state == 1 || it.state == 2 }
 
-    /** Do'kondan tashqari o'rnatilgan va sezgir ruxsati bor ilovalar soni. */
-    fun privacy(ctx: Context): Int {
-        val outside = Origin.list(ctx).filter { it.kind != 0 }.map { it.pkg }.toSet()
-        if (outside.isEmpty()) return 0
-        val audit = Scanner.permissionAudit(ctx)
-        val hit = HashSet<String>()
-        for ((_, apps) in audit) for ((_, pkg) in apps) if (pkg in outside) hit.add(pkg)
-        return hit.size
-    }
 }
 
 /** Telefon ishlab chiqaruvchilarining o'z ilovalari: o'rnatish manbasi bo'sh bo'lishi odatiy hol. */
